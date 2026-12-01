@@ -464,18 +464,5 @@ window.addEventListener(
 
 render();
 
-/*
- * Immediately retrieve the latest
- * transactions from the PHP/MySQL backend.
- */
-refreshOnlineClientData();
 
-/*
- * Continue refreshing periodically so that
- * an admin withdrawal/deposit appears
- * without requiring the client to log out.
- */
-setInterval(() => {
-    refreshOnlineClientData();
-}, 10000);
 });
