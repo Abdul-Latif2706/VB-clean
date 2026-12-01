@@ -600,181 +600,109 @@ document.addEventListener("DOMContentLoaded", () => {
     ============================================================ */
 
     async function syncClient() {
+    try {
+        /*
+         * STEP 1: Retrieve the latest account information.
+         */
+        const meResponse = await vbOnlineClientMe(token);
 
-        try {
-
-            /*
-             * STEP 1
-             *
-             * Get the latest client account information
-             * and balance from MySQL.
-             */
-
-            const meResponse =
-                await vbOnlineClientMe(
-                    token
-                );
-
-
-            if (
-                meResponse &&
-                meResponse.client
-            ) {
-
-                mergeRemoteClient(
-                    meResponse.client
-                );
-
-                /*
-                 * Also use the existing storage
-                 * synchronization if available.
-                 */
-                if (
-                    typeof vbMergeRemoteClients ===
-                    "function"
-                ) {
-
-                    try {
-
-                        vbMergeRemoteClients([
-                            meResponse.client
-                        ]);
-
-                    } catch (error) {
-
-                        console.warn(
-                            "Existing client merge failed:",
-                            error
-                        );
-                    }
-                }
-            }
-
-
-            /*
-             * STEP 2
-             *
-             * Get transaction history directly
-             * from the PHP/MySQL API.
-             */
-
-            const transactionResponse =
-                await vbOnlineClientTransactions(
-                    token
-                );
-
-
-            const remoteTransactions =
-                Array.isArray(
-                    transactionResponse?.transactions
-                )
-                    ? transactionResponse.transactions
-                    : [];
-
-
-            console.log(
-                "Velorian Bank: transactions received from server:",
-                remoteTransactions
-            );
-
-
-            /*
-             * STEP 3
-             *
-             * Merge transactions into local
-             * browser state.
-             */
-
-            mergeRemoteTransactions(
-                remoteTransactions
-            );
-
-
-            /*
-             * Also call the storage.js merge
-             * function if it exists.
-             */
-            if (
-                typeof vbMergeRemoteTransactions ===
-                "function"
-            ) {
-
-                try {
-
-                    vbMergeRemoteTransactions(
-                        remoteTransactions
-                    );
-
-                } catch (error) {
-
-                    console.warn(
-                        "Existing transaction merge failed:",
-                        error
-                    );
-                }
-            }
-
-
-            /*
-             * STEP 4
-             *
-             * Tell client.js to redraw the
-             * transaction history immediately.
-             */
-
-            window.dispatchEvent(
-                new CustomEvent(
-                    "velorian:statechange"
-                )
-            );
-
-
-            return {
-                client:
-                    transactionResponse?.client ||
-                    meResponse?.client ||
-                    null,
-
-                transactions:
-                    remoteTransactions
-            };
-
-        } catch (error) {
-
-            console.error(
-                "Velorian Bank client synchronization failed:",
-                error
-            );
-
-
-            const errorMessage =
-                String(
-                    error?.message || ""
-                ).toLowerCase();
-
-
-            if (
-                errorMessage.includes("authorization") ||
-                errorMessage.includes("unauthorized") ||
-                errorMessage.includes("session") ||
-                errorMessage.includes("token") ||
-                errorMessage.includes("401")
-            ) {
-
-                sessionStorage.removeItem(
-                    "vb_api_client_token"
-                );
-
-                showToast(
-                    "Your session has expired. Please log in again.",
-                    "error"
-                );
-            }
-
-
-            return null;
+        if (
+            meResponse &&
+            meResponse.client &&
+            typeof vbMergeRemoteClients === "function"
+        ) {
+            vbMergeRemoteClients([meResponse.client]);
         }
+
+        /*
+         * STEP 2: Retrieve this client's transactions.
+         * The authenticated PHP endpoint returns only
+         * transactions belonging to this client.
+         */
+        const transactionResponse =
+            await vbOnlineClientTransactions(token);
+
+        /*
+         * Keep the account information synchronized
+         * if the transactions response includes it.
+         */
+        if (
+            transactionResponse &&
+            transactionResponse.client &&
+            typeof vbMergeRemoteClients === "function"
+        ) {
+            vbMergeRemoteClients([
+                transactionResponse.client
+            ]);
+        }
+
+        const remoteTransactions =
+            Array.isArray(transactionResponse?.transactions)
+                ? transactionResponse.transactions
+                : [];
+
+        console.log(
+            "Velorian Bank: server transactions received:",
+            remoteTransactions.length
+        );
+
+        /*
+         * STEP 3: Use the centralized storage merge.
+         */
+        if (
+            typeof vbMergeRemoteTransactions !== "function"
+        ) {
+            throw new Error(
+                "Transaction synchronization is unavailable. Please reload the dashboard."
+            );
+        }
+
+        vbMergeRemoteTransactions(remoteTransactions);
+
+        /*
+         * STEP 4: Refresh the visible dashboard.
+         */
+        window.dispatchEvent(
+            new CustomEvent("velorian:statechange")
+        );
+
+        return {
+            client:
+                transactionResponse?.client ||
+                meResponse?.client ||
+                null,
+            transactions: remoteTransactions
+        };
+
+    } catch (error) {
+        console.error(
+            "Velorian Bank client synchronization failed:",
+            error
+        );
+
+        const errorMessage =
+            String(error?.message || "").toLowerCase();
+
+        if (
+            errorMessage.includes("authorization") ||
+            errorMessage.includes("unauthorized") ||
+            errorMessage.includes("session") ||
+            errorMessage.includes("token") ||
+            errorMessage.includes("401")
+        ) {
+            sessionStorage.removeItem(
+                "vb_api_client_token"
+            );
+
+            showToast(
+                "Your session has expired. Please log in again.",
+                "error"
+            );
+        }
+
+        return null;
     }
+}
 
 
     /* ============================================================
