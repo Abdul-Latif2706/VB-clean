@@ -770,8 +770,9 @@
    ADMIN — LOAD ALL TRANSACTION HISTORY
 ============================================================ */
 
-window.vbOnlineAdminTransactions = async function (token) {
+ {
 
+window.vbOnlineAdminTransactions = async function (token) {
     const actualToken = token || getAdminToken();
 
     if (!actualToken) {
@@ -790,5 +791,6 @@ window.vbOnlineAdminTransactions = async function (token) {
         }
     );
 };
+
 
 })();
