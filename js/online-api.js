@@ -1,16 +1,10 @@
+
 (function () {
     "use strict";
 
     /*
      * ============================================================
      * VELORIAN BANK — PHP / MYSQL ONLINE API CLIENT
-     * ============================================================
-     *
-     * All requests use:
-     *
-     * /api/index.php?route=...
-     *
-     * No Apache URL rewriting is required.
      * ============================================================
      */
 
@@ -30,14 +24,6 @@
         ) {
             return "";
         }
-
-        /*
-         * Velorian Bank is running at:
-         *
-         * http://localhost/velorianbank/
-         *
-         * We automatically detect /velorianbank.
-         */
 
         const pathname = location.pathname;
         const segments = pathname.split("/").filter(Boolean);
@@ -59,13 +45,16 @@
 
     const base = getBaseUrl();
 
-
     /* ============================================================
-   ONLINE STATUS
-============================================================ */
+       ONLINE STATUS
+    ============================================================ */
 
-window.vbOnlineEnabled = function () {
-        return !!base && (location.protocol === "http:" || location.protocol === "https:");
+    window.vbOnlineEnabled = function () {
+        return !!base &&
+            (
+                location.protocol === "http:" ||
+                location.protocol === "https:"
+            );
     };
 
     /* ============================================================
@@ -73,19 +62,43 @@ window.vbOnlineEnabled = function () {
     ============================================================ */
 
     function apiRoute(route) {
+
         const apiIsSeparateHost =
             !!window.VB_API_BASE &&
             new URL(window.VB_API_BASE, location.href).origin !== location.origin;
-        const prefix = apiIsSeparateHost ? "/index.php?route=" : "/api/index.php?route=";
-        return prefix + encodeURIComponent(route).replace(/%2F/g, "/");
+
+        const prefix = apiIsSeparateHost
+            ? "/index.php?route="
+            : "/api/index.php?route=";
+
+        return prefix +
+            encodeURIComponent(route).replace(/%2F/g, "/");
     }
 
+    /* ============================================================
+       TOKEN VALIDATION
+    ============================================================ */
+
+    function validToken(value) {
+
+        return typeof value === "string" &&
+            value.trim() !== "" &&
+            value !== "null" &&
+            value !== "undefined";
+    }
 
     /* ============================================================
        ADMIN TOKEN RESOLVER
-       ============================================================ */
+    ============================================================ */
 
     function getAdminToken() {
+
+        // This is the actual key used by auth.js.
+        const primary = sessionStorage.getItem("vb_api_admin_token");
+
+        if (validToken(primary)) {
+            return primary.trim();
+        }
 
         const possibleKeys = [
             "admin_token",
@@ -98,48 +111,23 @@ window.vbOnlineEnabled = function () {
             "authToken"
         ];
 
-        /*
-         * First check localStorage.
-         */
-
         for (const key of possibleKeys) {
 
             const value = localStorage.getItem(key);
 
-            if (
-                value &&
-                value !== "null" &&
-                value !== "undefined" &&
-                value.trim() !== ""
-            ) {
+            if (validToken(value)) {
                 return value.trim();
             }
         }
-
-
-        /*
-         * Then check sessionStorage.
-         */
 
         for (const key of possibleKeys) {
 
             const value = sessionStorage.getItem(key);
 
-            if (
-                value &&
-                value !== "null" &&
-                value !== "undefined" &&
-                value.trim() !== ""
-            ) {
+            if (validToken(value)) {
                 return value.trim();
             }
         }
-
-
-        /*
-         * Some versions of access-control.js store the
-         * authentication state as JSON.
-         */
 
         const stateKeys = [
             "velorian_auth",
@@ -156,9 +144,7 @@ window.vbOnlineEnabled = function () {
                     localStorage.getItem(key) ||
                     sessionStorage.getItem(key);
 
-                if (!raw) {
-                    continue;
-                }
+                if (!raw) continue;
 
                 const parsed = JSON.parse(raw);
 
@@ -173,28 +159,33 @@ window.vbOnlineEnabled = function () {
                     parsed.accessToken ||
                     parsed.access_token;
 
-                if (
-                    possibleToken &&
-                    String(possibleToken).trim() !== ""
-                ) {
+                if (validToken(possibleToken)) {
                     return String(possibleToken).trim();
                 }
 
             } catch (error) {
-                // Ignore invalid JSON and continue.
+                // Ignore invalid JSON.
             }
         }
 
         return "";
     }
 
-
-    /*
-     * Expose this for admin.js.
-     */
-
     window.vbGetAdminToken = getAdminToken;
 
+    /* ============================================================
+       CLIENT TOKEN RESOLVER
+    ============================================================ */
+
+    function getClientToken() {
+
+        const token =
+            sessionStorage.getItem("vb_api_client_token");
+
+        return validToken(token) ? token.trim() : "";
+    }
+
+    window.vbGetClientToken = getClientToken;
 
     /* ============================================================
        AUTH HEADERS
@@ -206,12 +197,9 @@ window.vbOnlineEnabled = function () {
 
         return {
             ...extraHeaders,
-            Authorization: token
-                ? "Bearer " + token
-                : ""
+            Authorization: token ? "Bearer " + token : ""
         };
     }
-
 
     /* ============================================================
        GENERIC API REQUEST
@@ -220,18 +208,15 @@ window.vbOnlineEnabled = function () {
     window.vbOnlineRequest = async function (path, options = {}) {
 
         if (!base) {
-
             throw new Error(
                 "The online banking service is not available when the site is opened directly from a file. Open the site through XAMPP or PHP hosting."
             );
         }
 
-
         const headers = {
             "Content-Type": "application/json",
             ...(options.headers || {})
         };
-
 
         const response = await fetch(
             base + path,
@@ -243,7 +228,6 @@ window.vbOnlineEnabled = function () {
             }
         );
 
-
         let data = {};
 
         try {
@@ -252,25 +236,18 @@ window.vbOnlineEnabled = function () {
             data = {};
         }
 
-
         if (!response.ok) {
-
-            /*
-             * Give the frontend a useful authentication error.
-             */
 
             if (
                 response.status === 401 ||
                 response.status === 403
             ) {
-
                 throw new Error(
                     data.error ||
                     data.message ||
-                    "Admin authorization required."
+                    "Authorization required. Please sign in again."
                 );
             }
-
 
             throw new Error(
                 data.error ||
@@ -279,10 +256,37 @@ window.vbOnlineEnabled = function () {
             );
         }
 
-
         return data;
     };
 
+    /* ============================================================
+       SECURE LOGOUT
+    ============================================================ */
+
+    window.vbOnlineLogout = async function (token) {
+
+        const actualToken =
+            token ||
+            getAdminToken() ||
+            getClientToken();
+
+        if (!actualToken) {
+            return {
+                ok: true,
+                message: "No active API token was found."
+            };
+        }
+
+        return vbOnlineRequest(
+            apiRoute("auth/logout"),
+            {
+                method: "POST",
+                headers: {
+                    Authorization: "Bearer " + actualToken
+                }
+            }
+        );
+    };
 
     /* ============================================================
        CLIENT REGISTRATION
@@ -299,7 +303,6 @@ window.vbOnlineEnabled = function () {
         );
     };
 
-
     /* ============================================================
        CLIENT LOGIN
     ============================================================ */
@@ -314,7 +317,6 @@ window.vbOnlineEnabled = function () {
             }
         );
     };
-
 
     /* ============================================================
        ADMIN LOGIN
@@ -331,28 +333,23 @@ window.vbOnlineEnabled = function () {
         );
     };
 
-
     /* ============================================================
        ADMIN — CLIENT LIST
     ============================================================ */
 
     window.vbOnlineAdminClients = async function (token) {
 
-        const actualToken =
-            token ||
-            getAdminToken();
+        const actualToken = token || getAdminToken();
 
         return vbOnlineRequest(
             apiRoute("admin/clients"),
             {
                 headers: {
-                    Authorization:
-                        "Bearer " + actualToken
+                    Authorization: "Bearer " + actualToken
                 }
             }
         );
     };
-
 
     /* ============================================================
        CLIENT — ACCOUNT INFORMATION
@@ -364,13 +361,11 @@ window.vbOnlineEnabled = function () {
             apiRoute("client/me"),
             {
                 headers: {
-                    Authorization:
-                        "Bearer " + token
+                    Authorization: "Bearer " + token
                 }
             }
         );
     };
-
 
     /* ============================================================
        CLIENT — TRANSACTIONS
@@ -382,13 +377,11 @@ window.vbOnlineEnabled = function () {
             apiRoute("client/transactions"),
             {
                 headers: {
-                    Authorization:
-                        "Bearer " + token
+                    Authorization: "Bearer " + token
                 }
             }
         );
     };
-
 
     /* ============================================================
        CLIENT — EXTERNAL TRANSFER REQUEST
@@ -404,14 +397,12 @@ window.vbOnlineEnabled = function () {
             {
                 method: "POST",
                 headers: {
-                    Authorization:
-                        "Bearer " + token
+                    Authorization: "Bearer " + token
                 },
                 body: JSON.stringify(payload)
             }
         );
     };
-
 
     /* ============================================================
        CLIENT — EXTERNAL TRANSFER OTP VERIFICATION
@@ -427,14 +418,12 @@ window.vbOnlineEnabled = function () {
             {
                 method: "POST",
                 headers: {
-                    Authorization:
-                        "Bearer " + token
+                    Authorization: "Bearer " + token
                 },
                 body: JSON.stringify(payload)
             }
         );
     };
-
 
     /* ============================================================
        ADMIN — TRANSFERS
@@ -442,21 +431,17 @@ window.vbOnlineEnabled = function () {
 
     window.vbOnlineAdminTransfers = async function (token) {
 
-        const actualToken =
-            token ||
-            getAdminToken();
+        const actualToken = token || getAdminToken();
 
         return vbOnlineRequest(
             apiRoute("admin/transfers"),
             {
                 headers: {
-                    Authorization:
-                        "Bearer " + actualToken
+                    Authorization: "Bearer " + actualToken
                 }
             }
         );
     };
-
 
     /* ============================================================
        ADMIN — CREATE CLIENT
@@ -466,16 +451,6 @@ window.vbOnlineEnabled = function () {
         token,
         payload
     ) {
-
-        /*
-         * Support both:
-         *
-         * vbOnlineAdminCreateClient(token, payload)
-         *
-         * and:
-         *
-         * vbOnlineAdminCreateClient(payload)
-         */
 
         let actualToken = token;
         let actualPayload = payload;
@@ -488,23 +463,19 @@ window.vbOnlineEnabled = function () {
             actualToken = getAdminToken();
         }
 
-        actualToken =
-            actualToken ||
-            getAdminToken();
+        actualToken = actualToken || getAdminToken();
 
         return vbOnlineRequest(
             apiRoute("admin/client/create"),
             {
                 method: "POST",
                 headers: {
-                    Authorization:
-                        "Bearer " + actualToken
+                    Authorization: "Bearer " + actualToken
                 },
                 body: JSON.stringify(actualPayload)
             }
         );
     };
-
 
     /* ============================================================
        ADMIN — UPDATE CLIENT
@@ -526,23 +497,19 @@ window.vbOnlineEnabled = function () {
             actualToken = getAdminToken();
         }
 
-        actualToken =
-            actualToken ||
-            getAdminToken();
+        actualToken = actualToken || getAdminToken();
 
         return vbOnlineRequest(
             apiRoute("admin/client/update"),
             {
                 method: "POST",
                 headers: {
-                    Authorization:
-                        "Bearer " + actualToken
+                    Authorization: "Bearer " + actualToken
                 },
                 body: JSON.stringify(actualPayload)
             }
         );
     };
-
 
     /* ============================================================
        ADMIN — DELETE CLIENT
@@ -556,16 +523,6 @@ window.vbOnlineEnabled = function () {
         let actualToken = token;
         let clientId = id;
 
-        /*
-         * Support:
-         *
-         * vbOnlineAdminDeleteClient(token, id)
-         *
-         * and:
-         *
-         * vbOnlineAdminDeleteClient(id)
-         */
-
         if (
             id === undefined &&
             typeof token === "string"
@@ -574,9 +531,7 @@ window.vbOnlineEnabled = function () {
             actualToken = getAdminToken();
         }
 
-        actualToken =
-            actualToken ||
-            getAdminToken();
+        actualToken = actualToken || getAdminToken();
 
         if (!actualToken) {
             throw new Error(
@@ -589,8 +544,7 @@ window.vbOnlineEnabled = function () {
             {
                 method: "POST",
                 headers: {
-                    Authorization:
-                        "Bearer " + actualToken
+                    Authorization: "Bearer " + actualToken
                 },
                 body: JSON.stringify({
                     id: clientId
@@ -598,7 +552,6 @@ window.vbOnlineEnabled = function () {
             }
         );
     };
-
 
     /* ============================================================
        ADMIN — DEPOSIT / WITHDRAWAL
@@ -612,31 +565,15 @@ window.vbOnlineEnabled = function () {
         let actualToken = token;
         let actualPayload = payload;
 
-
-        /*
-         * Support:
-         *
-         * vbOnlineAdminTransaction(token, payload)
-         *
-         * OR:
-         *
-         * vbOnlineAdminTransaction(payload)
-         */
-
         if (
             typeof token === "object" &&
             payload === undefined
         ) {
-
             actualPayload = token;
             actualToken = getAdminToken();
         }
 
-
-        actualToken =
-            actualToken ||
-            getAdminToken();
-
+        actualToken = actualToken || getAdminToken();
 
         if (!actualToken) {
             throw new Error(
@@ -644,20 +581,17 @@ window.vbOnlineEnabled = function () {
             );
         }
 
-
         return vbOnlineRequest(
             apiRoute("admin/transaction"),
             {
                 method: "POST",
                 headers: {
-                    Authorization:
-                        "Bearer " + actualToken
+                    Authorization: "Bearer " + actualToken
                 },
                 body: JSON.stringify(actualPayload)
             }
         );
     };
-
 
     /* ============================================================
        ADMIN — INTERNAL TRANSFER
@@ -679,23 +613,19 @@ window.vbOnlineEnabled = function () {
             actualToken = getAdminToken();
         }
 
-        actualToken =
-            actualToken ||
-            getAdminToken();
+        actualToken = actualToken || getAdminToken();
 
         return vbOnlineRequest(
             apiRoute("admin/internal-transfer"),
             {
                 method: "POST",
                 headers: {
-                    Authorization:
-                        "Bearer " + actualToken
+                    Authorization: "Bearer " + actualToken
                 },
                 body: JSON.stringify(actualPayload)
             }
         );
     };
-
 
     /* ============================================================
        ADMIN — CHANGE CLIENT PASSWORD
@@ -717,23 +647,19 @@ window.vbOnlineEnabled = function () {
             actualToken = getAdminToken();
         }
 
-        actualToken =
-            actualToken ||
-            getAdminToken();
+        actualToken = actualToken || getAdminToken();
 
         return vbOnlineRequest(
             apiRoute("admin/client/password"),
             {
                 method: "POST",
                 headers: {
-                    Authorization:
-                        "Bearer " + actualToken
+                    Authorization: "Bearer " + actualToken
                 },
                 body: JSON.stringify(actualPayload)
             }
         );
     };
-
 
     /* ============================================================
        CLIENT — CHANGE PASSWORD
@@ -749,14 +675,12 @@ window.vbOnlineEnabled = function () {
             {
                 method: "POST",
                 headers: {
-                    Authorization:
-                        "Bearer " + token
+                    Authorization: "Bearer " + token
                 },
                 body: JSON.stringify(payload)
             }
         );
     };
-
 
     /* ============================================================
        ADMIN — SETTINGS
@@ -778,23 +702,19 @@ window.vbOnlineEnabled = function () {
             actualToken = getAdminToken();
         }
 
-        actualToken =
-            actualToken ||
-            getAdminToken();
+        actualToken = actualToken || getAdminToken();
 
         return vbOnlineRequest(
             apiRoute("admin/settings"),
             {
                 method: "POST",
                 headers: {
-                    Authorization:
-                        "Bearer " + actualToken
+                    Authorization: "Bearer " + actualToken
                 },
                 body: JSON.stringify(actualPayload)
             }
         );
     };
-
 
     /* ============================================================
        ADMIN — RESET BANK DATA
@@ -802,10 +722,7 @@ window.vbOnlineEnabled = function () {
 
     window.vbOnlineAdminReset = async function (token) {
 
-        const actualToken =
-            token ||
-            getAdminToken();
-
+        const actualToken = token || getAdminToken();
 
         if (!actualToken) {
             throw new Error(
@@ -813,19 +730,16 @@ window.vbOnlineEnabled = function () {
             );
         }
 
-
         return vbOnlineRequest(
             apiRoute("admin/reset"),
             {
                 method: "POST",
                 headers: {
-                    Authorization:
-                        "Bearer " + actualToken
+                    Authorization: "Bearer " + actualToken
                 }
             }
         );
     };
-
 
     /* ============================================================
        DEBUG INFORMATION
@@ -841,8 +755,13 @@ window.vbOnlineEnabled = function () {
     );
 
     console.log(
-        "Admin token available:",
+        "Admin API token available:",
         !!getAdminToken()
+    );
+
+    console.log(
+        "Client API token available:",
+        !!getClientToken()
     );
 
 })();

@@ -323,8 +323,9 @@ function vbResetBankData() {
 }
 
 
+
 /* ============================================================
-   SESSION
+   SESSION MANAGEMENT
 ============================================================ */
 
 function vbGetSession() {
@@ -368,6 +369,102 @@ function vbClearSession() {
     VB_SESSION_KEY
   );
 }
+
+
+/* ============================================================
+   SECURE LOGOUT
+   Revoke server session and clear browser authentication.
+============================================================ */
+
+async function vbLogout(roleOverride = null) {
+
+  const session = vbGetSession();
+
+  const role =
+    roleOverride ||
+    session?.role ||
+    null;
+
+  let token = "";
+
+  if (role === "admin") {
+
+    token =
+      sessionStorage.getItem("vb_api_admin_token") || "";
+
+  } else if (role === "client") {
+
+    token =
+      sessionStorage.getItem("vb_api_client_token") || "";
+
+  } else {
+
+    token =
+      sessionStorage.getItem("vb_api_admin_token") ||
+      sessionStorage.getItem("vb_api_client_token") ||
+      "";
+  }
+
+  let serverRevoked = false;
+
+  try {
+
+    if (
+      token &&
+      typeof window.vbOnlineLogout === "function"
+    ) {
+
+      await window.vbOnlineLogout(token);
+
+      serverRevoked = true;
+    }
+
+  } catch (error) {
+
+    console.error(
+      "Server logout request failed:",
+      error.message
+    );
+
+  } finally {
+
+    // Remove the API authentication tokens.
+    sessionStorage.removeItem("vb_api_admin_token");
+    sessionStorage.removeItem("vb_api_client_token");
+
+    // Remove older authentication keys.
+    const oldTokenKeys = [
+      "admin_token",
+      "adminToken",
+      "vb_admin_token",
+      "vbAdminToken",
+      "velorian_admin_token",
+      "token",
+      "auth_token",
+      "authToken"
+    ];
+
+    oldTokenKeys.forEach(key => {
+      localStorage.removeItem(key);
+      sessionStorage.removeItem(key);
+    });
+
+    // Remove legacy admin login flag.
+    localStorage.removeItem("velorian_admin_logged_in");
+
+    // Clear the local application session.
+    vbClearSession();
+  }
+
+  return {
+    ok: true,
+    serverRevoked,
+    message: serverRevoked
+      ? "Your session has been securely revoked."
+      : "Your browser session has been cleared. Server revocation could not be confirmed."
+  };
+}
+
 
 
 /* ============================================================
