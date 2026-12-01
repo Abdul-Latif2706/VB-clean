@@ -838,9 +838,11 @@ $("#postTransactionForm")?.addEventListener("submit", async (event) => {
     ========================================================= */
 
     async function renderAll() {
-        await loadClients();
-    }
+    await Promise.all([
+        loadClients(),
+        loadAdminTransactions()
+    ]);
+}
 
-    renderAll();
-
+renderAll();
 });
