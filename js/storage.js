@@ -1380,105 +1380,178 @@ function vbMergeRemoteClients(remoteClients) {
    REMOTE TRANSACTION SYNCHRONIZATION
 ============================================================ */
 
-function vbMergeRemoteTransactions(
-  remoteTransactions
-) {
+function vbMergeRemoteTransactions(remoteTransactions) {
+    const state = vbGetState();
 
-  const state =
-    vbGetState();
+    if (!Array.isArray(remoteTransactions)) {
+        return false;
+    }
 
-  if (
-    !Array.isArray(
-      remoteTransactions
-    )
-  ) {
-    return false;
-  }
+    let changed = false;
 
-  let changed = false;
+    remoteTransactions.forEach(remoteTransaction => {
+        if (!remoteTransaction || !remoteTransaction.id) {
+            return;
+        }
 
-
-  remoteTransactions.forEach(
-    remoteTransaction => {
-
-      if (
-        !remoteTransaction ||
-        !remoteTransaction.id
-      ) {
-        return;
-      }
-
-      const remoteClientId =
-        String(
-          remoteTransaction.clientId ||
-          remoteTransaction.client_id ||
-          ""
+        const remoteClientId = String(
+            remoteTransaction.clientId ||
+            remoteTransaction.client_id ||
+            ""
         ).trim();
 
-
-      const remoteAccountNumber =
-        String(
-          remoteTransaction.clientAccountNumber ||
-          remoteTransaction.client_account_number ||
-          remoteTransaction.accountNumber ||
-          remoteTransaction.account_number ||
-          ""
+        const remoteAccountNumber = String(
+            remoteTransaction.clientAccountNumber ||
+            remoteTransaction.client_account_number ||
+            remoteTransaction.accountNumber ||
+            remoteTransaction.account_number ||
+            ""
         ).trim();
 
+        const localClient =
+            state.clients.find(client =>
+                remoteClientId &&
+                String(client.id || "").trim() === remoteClientId
+            ) ||
+            state.clients.find(client =>
+                remoteAccountNumber &&
+                String(client.accountNumber || "").trim() ===
+                    remoteAccountNumber
+            );
 
-      const localClient =
-        state.clients.find(
-          client =>
-            String(
-              client.id || ""
-            ).trim() ===
-            remoteClientId
-        )
-        ||
-        state.clients.find(
-          client =>
-            remoteAccountNumber &&
-            String(
-              client.accountNumber || ""
-            ).trim() ===
-            remoteAccountNumber
+        const normalizedTransaction = {
+            ...remoteTransaction,
+
+            id: String(remoteTransaction.id),
+
+            clientId:
+                localClient?.id ||
+                remoteClientId,
+
+            clientAccountNumber:
+                remoteAccountNumber ||
+                localClient?.accountNumber ||
+                "",
+
+            clientName:
+                remoteTransaction.clientName ||
+                remoteTransaction.client_name ||
+                localClient?.name ||
+                "",
+
+            type: String(
+                remoteTransaction.type || ""
+            ).toLowerCase(),
+
+            amount: Number(
+                remoteTransaction.amount || 0
+            ),
+
+            currency:
+                remoteTransaction.currency ||
+                localClient?.currency ||
+                CURRENCY,
+
+            status:
+                remoteTransaction.status ||
+                "Success",
+
+            timestamp:
+                remoteTransaction.timestamp ||
+                remoteTransaction.createdAt ||
+                remoteTransaction.created_at ||
+                new Date().toISOString(),
+
+            description:
+                remoteTransaction.description ||
+                "",
+
+            reference:
+                remoteTransaction.reference ||
+                remoteTransaction.id
+        };
+
+        /*
+         * Update or insert the global transaction.
+         */
+        const existingIndex =
+            state.transactions.findIndex(transaction =>
+                String(transaction.id || "") ===
+                normalizedTransaction.id
+            );
+
+        if (existingIndex >= 0) {
+            const existing =
+                state.transactions[existingIndex];
+
+            const updated = {
+                ...existing,
+                ...normalizedTransaction
+            };
+
+            if (
+                JSON.stringify(existing) !==
+                JSON.stringify(updated)
+            ) {
+                state.transactions[existingIndex] = updated;
+                changed = true;
+            }
+        } else {
+            state.transactions.unshift(normalizedTransaction);
+            changed = true;
+        }
+
+        /*
+         * Also update the matching client's
+         * personal transaction history.
+         */
+        if (localClient) {
+            if (!Array.isArray(localClient.transactions)) {
+                localClient.transactions = [];
+            }
+
+            const personalIndex =
+                localClient.transactions.findIndex(transaction =>
+                    String(transaction.id || "") ===
+                    normalizedTransaction.id
+                );
+
+            if (personalIndex >= 0) {
+                const existingPersonal =
+                    localClient.transactions[personalIndex];
+
+                const updatedPersonal = {
+                    ...existingPersonal,
+                    ...normalizedTransaction
+                };
+
+                if (
+                    JSON.stringify(existingPersonal) !==
+                    JSON.stringify(updatedPersonal)
+                ) {
+                    localClient.transactions[personalIndex] =
+                        updatedPersonal;
+
+                    changed = true;
+                }
+            } else {
+                localClient.transactions.unshift(
+                    normalizedTransaction
+                );
+
+                changed = true;
+            }
+        }
+    });
+
+    if (changed) {
+        state.transactions.sort((a, b) =>
+            new Date(b.timestamp || 0) -
+            new Date(a.timestamp || 0)
         );
 
-      const normalizedTransaction = {
-        ...remoteTransaction,
-        clientId: localClient?.id || remoteClientId,
-        clientAccountNumber: remoteAccountNumber || localClient?.accountNumber || "",
-        amount: Number(remoteTransaction.amount || 0),
-        status: remoteTransaction.status || "Success",
-        timestamp: remoteTransaction.timestamp || remoteTransaction.createdAt || new Date().toISOString()
-      };
-
-      const existingIndex = state.transactions.findIndex(t => t.id === normalizedTransaction.id);
-      if (existingIndex >= 0) {
-        state.transactions[existingIndex] = { ...state.transactions[existingIndex], ...normalizedTransaction };
-      } else {
-        state.transactions.unshift(normalizedTransaction);
-        changed = true;
-      }
-
-      if (localClient) {
-        if (!Array.isArray(localClient.transactions)) {
-          localClient.transactions = [];
-        }
-        const clientTxIndex = localClient.transactions.findIndex(t => t.id === normalizedTransaction.id);
-        if (clientTxIndex >= 0) {
-          localClient.transactions[clientTxIndex] = { ...localClient.transactions[clientTxIndex], ...normalizedTransaction };
-        } else {
-          localClient.transactions.unshift(normalizedTransaction);
-          changed = true;
-        }
-      }
+        vbSaveState(state);
     }
-  );
 
-  if (changed) {
-    vbSaveState(state);
-  }
-
-  return changed;
+    return changed;
 }
