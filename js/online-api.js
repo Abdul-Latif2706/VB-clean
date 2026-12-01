@@ -770,8 +770,6 @@
    ADMIN — LOAD ALL TRANSACTION HISTORY
 ============================================================ */
 
- {
-
 window.vbOnlineAdminTransactions = async function (token) {
     const actualToken = token || getAdminToken();
 
@@ -792,25 +790,7 @@ window.vbOnlineAdminTransactions = async function (token) {
     );
 };
 
-     window.vbOnlineAdminTransactions = async function (token) {
-    const actualToken = token || getAdminToken();
-
-    if (!actualToken) {
-        throw new Error(
-            "Admin authorization required. Please sign in again."
-        );
-    }
-
-    return vbOnlineRequest(
-        apiRoute("admin/transactions"),
-        {
-            method: "GET",
-            headers: {
-                Authorization: "Bearer " + actualToken
-            }
-        }
-    );
-};
+})();
 
 
 })();
