@@ -465,6 +465,137 @@ populateTransactionClients();
 
 
 /* =========================================================
+   ADMIN — TRANSACTION HISTORY
+========================================================= */
+
+let allTransactionsCache = [];
+
+async function loadAdminTransactions() {
+    const table = $("#transactionsTable");
+
+    if (!table) return;
+
+    const token = getAdminToken();
+
+    if (!token || typeof vbOnlineAdminTransactions !== "function") {
+        table.innerHTML = `
+            <tr>
+                <td colspan="7">
+                    <div class="empty-state">
+                        Admin session unavailable. Please sign in again.
+                    </div>
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    table.innerHTML = `
+        <tr>
+            <td colspan="7">
+                <div class="empty-state">Loading transaction history…</div>
+            </td>
+        </tr>
+    `;
+
+    try {
+        const response = await vbOnlineAdminTransactions(token);
+
+        allTransactionsCache = Array.isArray(response.transactions)
+            ? response.transactions
+            : [];
+
+        renderAdminTransactions();
+
+    } catch (error) {
+        console.error("Transaction history error:", error);
+
+        table.innerHTML = `
+            <tr>
+                <td colspan="7">
+                    <div class="empty-state">
+                        ${esc(error.message || "Could not load transaction history.")}
+                    </div>
+                </td>
+            </tr>
+        `;
+    }
+}
+
+function renderAdminTransactions() {
+    const table = $("#transactionsTable");
+
+    if (!table) return;
+
+    const search = ($("#transactionSearch")?.value || "")
+        .trim()
+        .toLowerCase();
+
+    const typeFilter = (
+        $("#transactionFilter")?.value || "all"
+    ).toLowerCase();
+
+    const statusFilter = (
+        $("#transactionStatusFilter")?.value || "all"
+    ).toLowerCase();
+
+    const filtered = allTransactionsCache.filter(tx => {
+        const searchable = [
+            tx.clientName,
+            tx.client_name,
+            tx.clientAccountNumber,
+            tx.client_account_number,
+            tx.type,
+            tx.description,
+            tx.reference,
+            tx.id
+        ].join(" ").toLowerCase();
+
+        const type = String(tx.type || "").toLowerCase();
+        const status = String(tx.status || "").toLowerCase();
+
+        return searchable.includes(search) &&
+            (typeFilter === "all" || type === typeFilter) &&
+            (statusFilter === "all" || status === statusFilter);
+    });
+
+    table.innerHTML = filtered.map(tx => {
+        const type = String(tx.type || "Transaction");
+        const amount = Number(tx.amount) || 0;
+        const currency = tx.currency || "USD";
+        const incoming = ["deposit", "transfer_in"].includes(type.toLowerCase());
+
+        return `
+            <tr>
+                <td>${esc(tx.timestamp || tx.createdAt || "—")}</td>
+                <td>
+                    <strong>${esc(tx.clientName || tx.client_name || "—")}</strong><br>
+                    <small>${esc(tx.clientAccountNumber || tx.client_account_number || "")}</small>
+                </td>
+                <td>${esc(type.replace(/_/g, " "))}</td>
+                <td>${esc(formatMoney(amount, currency))}</td>
+                <td>${incoming ? "Credit" : "Debit"}</td>
+                <td>${esc(tx.status || "—")}</td>
+                <td>${esc(tx.reference || tx.id || "—")}</td>
+            </tr>
+        `;
+    }).join("") || `
+        <tr>
+            <td colspan="7">
+                <div class="empty-state">
+                    No transactions found.
+                </div>
+            </td>
+        </tr>
+    `;
+}
+
+$("#transactionSearch")?.addEventListener("input", renderAdminTransactions);
+$("#transactionFilter")?.addEventListener("change", renderAdminTransactions);
+$("#transactionStatusFilter")?.addEventListener("change", renderAdminTransactions);
+
+
+/* =========================================================
    ADMIN — POST DEPOSIT / WITHDRAWAL
 ========================================================= */
 
