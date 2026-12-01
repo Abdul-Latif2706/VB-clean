@@ -217,13 +217,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
             allClientsCache = response.clients;
 
-            pendingClientsCache = allClientsCache.filter(
-                client =>
-                    String(client.status || "").toLowerCase() === "pending"
-            );
+pendingClientsCache = allClientsCache.filter(
+    client =>
+        String(client.status || "").toLowerCase() === "pending"
+);
 
-            renderClients();
-            renderPendingClients();
+renderClients();
+renderPendingClients();
+populateTransactionClients();
 
         } catch (error) {
             console.error("Could not load admin clients:", error);
@@ -461,6 +462,136 @@ document.addEventListener("DOMContentLoaded", () => {
             );
         }
     }
+
+
+/* =========================================================
+   ADMIN — POST DEPOSIT / WITHDRAWAL
+========================================================= */
+
+function populateTransactionClients() {
+    const select = $("#transactionClient");
+
+    if (!select) return;
+
+    const previousValue = select.value;
+
+    const activeClients = allClientsCache.filter(
+        client => String(client.status).toLowerCase() === "active"
+    );
+
+    select.innerHTML = `
+        <option value="">Select a client account</option>
+        ${activeClients.map(client => `
+            <option value="${esc(client.id)}">
+                ${esc(client.name)} — ${esc(client.accountNumber || "")}
+                (${esc(client.currency || "USD")})
+            </option>
+        `).join("")}
+    `;
+
+    if (
+        previousValue &&
+        activeClients.some(client => String(client.id) === previousValue)
+    ) {
+        select.value = previousValue;
+    }
+
+    if (activeClients.length === 0) {
+        select.innerHTML = `
+            <option value="">No active client accounts available</option>
+        `;
+    }
+}
+
+$("#postTransactionForm")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const form = event.currentTarget;
+    const submitButton = $("#submitTransaction");
+
+    const clientId = $("#transactionClient")?.value || "";
+    const type = ($("#transactionType")?.value || "").toLowerCase();
+    const amount = Number($("#transactionAmount")?.value);
+    const description = (
+        $("#transactionDescription")?.value || ""
+    ).trim();
+
+    const token = getAdminToken();
+
+    if (!clientId) {
+        toast("Please select a client account.", "error");
+        return;
+    }
+
+    if (!["deposit", "withdrawal"].includes(type)) {
+        toast("Please select Deposit or Withdrawal.", "error");
+        return;
+    }
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+        toast("Please enter a valid transaction amount.", "error");
+        return;
+    }
+
+    if (!description) {
+        toast("Please enter a transaction description.", "error");
+        return;
+    }
+
+    if (
+        !token ||
+        typeof vbOnlineAdminTransaction !== "function"
+    ) {
+        toast("Admin session unavailable. Please sign in again.", "error");
+        return;
+    }
+
+    if (submitButton) {
+        submitButton.disabled = true;
+        submitButton.textContent = "Processing...";
+    }
+
+    try {
+        const response = await vbOnlineAdminTransaction(token, {
+            clientId: clientId,
+            type: type,
+            amount: amount,
+            description: description
+        });
+
+        const updatedClient = allClientsCache.find(
+            client => String(client.id) === String(clientId)
+        );
+
+        toast(
+            `${type === "deposit" ? "Deposit" : "Withdrawal"} posted successfully.`,
+            "success"
+        );
+
+        form.reset();
+        closeModal("postTransactionModal");
+
+        // Refresh client balances from the central database.
+        await loadClients();
+
+        console.log("Transaction successfully posted:", response);
+
+    } catch (error) {
+        console.error("Transaction posting failed:", error);
+
+        toast(
+            error.message || "Transaction could not be posted.",
+            "error"
+        );
+
+    } finally {
+        if (submitButton) {
+            submitButton.disabled = false;
+            submitButton.textContent = "Post Transaction";
+        }
+    }
+});
+
 
     /* =========================================================
        ADMIN SECURE LOGOUT
