@@ -690,6 +690,9 @@ $("#postTransactionForm")?.addEventListener("submit", async (event) => {
             description: description
         });
 
+        await loadClients();
+await loadAdminTransactions();
+
         const updatedClient = allClientsCache.find(
             client => String(client.id) === String(clientId)
         );
